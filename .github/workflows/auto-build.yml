@@ -97,7 +97,7 @@ jobs:
             exit 1
           fi
 
-          CHANGELOG_FILE="changelog/$VERSION"
+          CHANGELOG_FILE="changelogs/$VERSION"
           if [ ! -f "$CHANGELOG_FILE" ]; then
             echo "::error::Changelog not found: $CHANGELOG_FILE"
             exit 1
