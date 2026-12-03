@@ -14,12 +14,22 @@ permissions:
 
 env:
   PROJECT_PATH: CpsAutoBoost.csproj
-  PUBLISH_DIR: publish
 
 jobs:
   build:
-    name: Build win-x64
+    name: Build win-${{ matrix.arch }}
     runs-on: windows-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            rid: win-x64
+          - arch: x86
+            rid: win-x86
+          - arch: arm64
+            rid: win-arm64
 
     steps:
       - name: Checkout
@@ -33,18 +43,21 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore $env:PROJECT_PATH
 
-      - name: Publish self-contained single EXE
-        run: >-
-          dotnet publish $env:PROJECT_PATH
-          --configuration Release
-          --runtime win-x64
-          --self-contained true
-          --output $env:PUBLISH_DIR
-          /p:PublishSingleFile=true
-          /p:IncludeNativeLibrariesForSelfExtract=true
-          /p:EnableCompressionInSingleFile=true
-          /p:DebugType=None
-          /p:DebugSymbols=false
+      - name: Publish self-contained single EXE (${{ matrix.rid }})
+        shell: pwsh
+        run: |
+          $publishDir = "publish/${{ matrix.arch }}"
+          dotnet publish $env:PROJECT_PATH `
+            --configuration Release `
+            --runtime ${{ matrix.rid }} `
+            --self-contained true `
+            --output $publishDir `
+            /p:PublishSingleFile=true `
+            /p:IncludeNativeLibrariesForSelfExtract=true `
+            /p:EnableCompressionInSingleFile=true `
+            /p:DebugType=None `
+            /p:DebugSymbols=false
+          echo "PUBLISH_DIR=$publishDir" >> $env:GITHUB_ENV
 
       - name: Verify EXE exists
         shell: pwsh
@@ -58,14 +71,35 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CpsAutoBoost-win-x64
-          path: publish/CpsAutoBoost.exe
+          name: CpsAutoBoost-${{ matrix.rid }}
+          path: publish/${{ matrix.arch }}/CpsAutoBoost.exe
           if-no-files-found: error
           retention-days: 30
 
+  release:
+    name: Create GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Collect EXEs with arch suffix
+        run: |
+          mkdir -p release-assets
+          for dir in artifacts/CpsAutoBoost-*; do
+            rid=$(basename "$dir")
+            arch=${rid#CpsAutoBoost-}
+            cp "$dir/CpsAutoBoost.exe" "release-assets/CpsAutoBoost-${arch}.exe"
+          done
+          ls -la release-assets
+
       - name: Create GitHub Release for version tag
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: publish/CpsAutoBoost.exe
+          files: release-assets/*.exe
           generate_release_notes: true
