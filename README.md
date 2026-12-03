@@ -77,7 +77,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 The generated executable will be available at:
 
 ```text
-publish\WindowsCpsTool.exe
+publish\CpsAutoBoost.exe
 ```
 
 ## Usage
