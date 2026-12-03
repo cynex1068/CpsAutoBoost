@@ -1,13 +1,13 @@
 name: Build CpsAutoBoost
 
 on:
-  push:
-    branches: [ "main" ]
-    tags:
-      - "v*"
-  pull_request:
-    branches: [ "main" ]
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version. Leave empty to build only.'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -79,16 +79,37 @@ jobs:
   release:
     name: Create GitHub Release
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ github.event.inputs.version != '' }}
     runs-on: ubuntu-latest
 
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate version and changelog
+        run: |
+          VERSION="${{ github.event.inputs.version }}"
+          VERSION="${VERSION#v}"
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-].+)?$ ]]; then
+            echo "::error::Invalid version: $VERSION"
+            exit 1
+          fi
+
+          CHANGELOG_FILE="changelog/$VERSION"
+          if [ ! -f "$CHANGELOG_FILE" ]; then
+            echo "::error::Changelog not found: $CHANGELOG_FILE"
+            exit 1
+          fi
+          echo "CHANGELOG_FILE=$CHANGELOG_FILE" >> $GITHUB_ENV
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: artifacts
 
-      - name: Collect EXEs with arch suffix
+      - name: Collect EXEs
         run: |
           mkdir -p release-assets
           for dir in artifacts/CpsAutoBoost-*; do
@@ -98,8 +119,22 @@ jobs:
           done
           ls -la release-assets
 
-      - name: Create GitHub Release for version tag
+      - name: Read changelog
+        id: body
+        run: |
+          {
+            echo 'BODY<<EOF'
+            cat "$CHANGELOG_FILE"
+            echo
+            echo 'EOF'
+          } >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.VERSION }}
+          name: v${{ env.VERSION }}
+          body: ${{ steps.body.outputs.BODY }}
           files: release-assets/*.exe
-          generate_release_notes: true
+          draft: false
+          prerelease: false
